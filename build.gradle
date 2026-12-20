@@ -112,7 +112,7 @@ tasks.register("copyConfigurationDocs", Copy) {
 }
 
 tasks.named('compileJava') {
-    dependsOn "copyConfigurationDocs"
+    finalizedBy "copyConfigurationDocs"
     dependsOn tasks.named('compileProcessorJava')
 }
 
