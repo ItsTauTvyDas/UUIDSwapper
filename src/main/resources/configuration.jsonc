@@ -21,6 +21,39 @@
         "max-batch-size": 25
       },
       {
+        "name": "MySQL",
+        "class": "MySQLImplementation",
+        "download-driver": true,
+        "download-url": "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/9.1.0/mysql-connector-j-9.1.0.jar",
+        "host": "localhost",
+        "port": 3306,
+        "database": "uuidswapper",
+        "username": "root",
+        "password": "",
+        "args": {
+          "useSSL": "false",
+          "allowPublicKeyRetrieval": "true"
+        },
+        "timeout": 5000,
+        "save-interval": 10,
+        "max-batch-size": 25
+      },
+      {
+        "name": "PostgreSQL",
+        "class": "PostgreSQLImplementation",
+        "download-driver": true,
+        "download-url": "https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar",
+        "host": "localhost",
+        "port": 5432,
+        "database": "uuidswapper",
+        "username": "postgres",
+        "password": "",
+        "args": {},
+        "timeout": 5000,
+        "save-interval": 10,
+        "max-batch-size": 25
+      },
+      {
         "name": "JSON",
         "class": "JsonImplementation",
         "compact": false,
