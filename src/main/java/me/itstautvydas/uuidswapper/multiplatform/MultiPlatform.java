@@ -54,6 +54,7 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
             .registerTypeAdapterFactory(new StrictEnumTypeAdapterFactory())
             .registerTypeAdapterFactory(new DriverPolymorphicAdapterFactory())
             .registerTypeAdapter(String.class, new StringListToStringAdapter())
+            .registerTypeAdapterFactory(new DeclarationOrderTypeAdapterFactory())
             .create();
 
     public static Object createWrapperInstance(PlatformType type)

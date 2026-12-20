@@ -24,24 +24,43 @@ public class DriverPolymorphicAdapterFactory implements TypeAdapterFactory {
         return (TypeAdapter<T>) new TypeAdapter<DriverImplementation>() {
             @Override
             public void write(JsonWriter out, DriverImplementation value) throws IOException {
-                TypeAdapter<DriverImplementation> delegate = gson.getDelegateAdapter(
+                if (value == null) {
+                    out.nullValue();
+                    return;
+                }
+
+                var delegate = gson.getDelegateAdapter(
                         DriverPolymorphicAdapterFactory.this,
-                        TypeToken.get(DriverImplementation.class)
+                        (TypeToken<DriverImplementation>) TypeToken.get(value.getClass())
                 );
-                delegate.write(out, value);
+
+                var original = delegate.toJsonTree(value).getAsJsonObject();
+                var json = new JsonObject();
+
+                var classObject = value.getClass();
+                var className = classObject.getName();
+                var discriminator = className.startsWith(DEFAULT_PACKAGE + ".")
+                        ? classObject.getSimpleName()
+                        : className;
+                json.addProperty(CLASS_INDICATOR_FIELD_NAME, discriminator);
+
+                for (var entry : original.entrySet())
+                    json.add(entry.getKey(), entry.getValue());
+
+                elementAdapter.write(out, json);
             }
 
             @Override
             public DriverImplementation read(JsonReader in) throws IOException {
-                JsonObject obj = elementAdapter.read(in).getAsJsonObject();
+                var obj = elementAdapter.read(in).getAsJsonObject();
 
-                JsonElement discEl = obj.get(CLASS_INDICATOR_FIELD_NAME);
-                if (discEl == null || discEl.isJsonNull()) {
+                var element = obj.get(CLASS_INDICATOR_FIELD_NAME);
+                if (element == null || element.isJsonNull()) {
                     ConfigurationErrorCollector.collect(gson, ConfigurationErrorCollector.DRIVER_MISSING_CLASS, in, false);
                     return null;
                 }
-                String raw = discEl.getAsString().trim();
-                String resolved = raw.contains(".") ? raw : DEFAULT_PACKAGE + "." + raw;
+                var raw = element.getAsString().trim();
+                var resolved = raw.contains(".") ? raw : DEFAULT_PACKAGE + "." + raw;
 
                 Class<?> clazz;
                 try {
@@ -56,7 +75,7 @@ public class DriverPolymorphicAdapterFactory implements TypeAdapterFactory {
                     return null;
                 }
 
-                TypeAdapter<?> delegate = gson.getDelegateAdapter(
+                var delegate = gson.getDelegateAdapter(
                         DriverPolymorphicAdapterFactory.this,
                         TypeToken.get((Class<?>) clazz)
                 );
