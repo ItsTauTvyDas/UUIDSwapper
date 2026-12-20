@@ -307,7 +307,7 @@ public class ReadMeProcessor extends AbstractProcessor {
                     var rawConfiguration = Files.readString(pathToRawConfig);
                     builder.append("# Default configuration file contents\n\n");
                     builder.append("<details>\n");
-                    builder.append("<summary>Click to reveal</summary>\n\n```json\n");
+                    builder.append("<summary>Click to reveal</summary>\n\n```jsonc\n");
                     builder.append(rawConfiguration);
                     builder.append("\n```\n");
                     builder.append("</details>\n\n");

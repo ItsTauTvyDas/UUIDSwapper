@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.ToString;
 import me.itstautvydas.uuidswapper.Utils;
 import me.itstautvydas.uuidswapper.annotation.RequiredProperty;
+import me.itstautvydas.uuidswapper.json.JsonComments;
 import me.itstautvydas.uuidswapper.multiplatform.MultiPlatform;
 import me.itstautvydas.uuidswapper.database.DriverImplementation;
 import me.itstautvydas.uuidswapper.database.driver.JsonImplementation;
@@ -561,6 +562,12 @@ public class Configuration {
         protected String playerPretendFailed;
     }
 
+    @ToString @Getter
+    public static class InternalConfiguration {
+        protected int configVersion;
+        protected String hash;
+    }
+
     @RequiredProperty
     protected PaperConfiguration paper;
     @RequiredProperty
@@ -575,4 +582,6 @@ public class Configuration {
     protected SwappedPlayerNamesConfiguration swappedPlayerNames;
     @RequiredProperty
     protected CommandMessagesConfiguration commandMessages;
+    @JsonComments("DO NOT TOUCH THIS PRETTY PLEASE")
+    protected InternalConfiguration internal;
 }

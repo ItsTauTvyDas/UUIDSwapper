@@ -13,6 +13,11 @@ public class DriverPolymorphicAdapterFactory implements TypeAdapterFactory {
     public static final String CLASS_INDICATOR_FIELD_NAME = "class";
     private static final String DEFAULT_PACKAGE = "me.itstautvydas.uuidswapper.database.driver";
 
+    public static String resolveClassName(String name) {
+        var trimmed = name.trim();
+        return trimmed.contains(".") ? trimmed : DEFAULT_PACKAGE + "." + trimmed;
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
@@ -60,7 +65,7 @@ public class DriverPolymorphicAdapterFactory implements TypeAdapterFactory {
                     return null;
                 }
                 var raw = element.getAsString().trim();
-                var resolved = raw.contains(".") ? raw : DEFAULT_PACKAGE + "." + raw;
+                var resolved = resolveClassName(raw);
 
                 Class<?> clazz;
                 try {

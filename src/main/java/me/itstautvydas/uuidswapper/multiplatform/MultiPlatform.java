@@ -6,6 +6,7 @@ import me.itstautvydas.BuildConstants;
 import me.itstautvydas.uuidswapper.Utils;
 import me.itstautvydas.uuidswapper.config.Configuration;
 import me.itstautvydas.uuidswapper.config.ConfigurationErrorCollector;
+import me.itstautvydas.uuidswapper.config.migration.ConfigurationMigrations;
 import me.itstautvydas.uuidswapper.database.DriverImplementation;
 import me.itstautvydas.uuidswapper.data.Message;
 import me.itstautvydas.uuidswapper.data.OnlinePlayerData;
@@ -23,14 +24,22 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.FileNotFoundException;
-import java.io.FileReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -41,6 +50,11 @@ import java.util.function.Function;
 @Getter
 public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
     private static final String CONFIGURATION_PREFIX = "Configuration";
+    private static final String CONFIGURATION_FILE = "configuration.jsonc";
+    private static final String CONFIGURATION_INTERNAL_KEY = "internal";
+    private static final String CONFIGURATION_VERSION_KEY = "config-version";
+    private static final String CONFIGURATION_HASH_KEY = "hash";
+    private static final DateTimeFormatter BACKUP_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static MultiPlatform<?, ?, ?, ?> CURRENT;
     private static SimplifiedLogger CURRENT_LOGGER;
 
@@ -140,23 +154,86 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
     private PlayerRandomizer playerRandomizer;
 
     public final Path getConfigurationPath() {
-        return dataDirectory.resolve("configuration.json");
+        return dataDirectory.resolve(CONFIGURATION_FILE);
+    }
+
+    private JsonObject readDefaultConfiguration() throws IOException {
+        try (InputStream in = getClass().getClassLoader().getResourceAsStream(CONFIGURATION_FILE)) {
+            if (in == null)
+                throw new FileNotFoundException(CONFIGURATION_FILE + " not found on classpath");
+            return JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+    }
+
+    private String renderConfiguration(JsonObject data, String hash) {
+        var root = new JsonObject();
+        for (var entry : data.entrySet())
+            if (!entry.getKey().equals(CONFIGURATION_INTERNAL_KEY))
+                root.add(entry.getKey(), entry.getValue());
+        var internal = new JsonObject();
+        internal.addProperty(CONFIGURATION_VERSION_KEY, ConfigurationMigrations.CURRENT_VERSION);
+        internal.addProperty(CONFIGURATION_HASH_KEY, hash);
+        root.add(CONFIGURATION_INTERNAL_KEY, internal);
+        return new JsoncConfiguration(GSON).write(root, Configuration.class);
+    }
+
+    private String configurationHash(JsonObject defaults) throws NoSuchAlgorithmException {
+        var digest = MessageDigest.getInstance("MD5")
+                .digest(renderConfiguration(defaults, "").getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest);
     }
 
     public void saveDefaultConfiguration() throws Exception {
         var configurationPath = getConfigurationPath();
         if (Files.notExists(configurationPath)) {
-            try (InputStream in = getClass().getClassLoader().getResourceAsStream("configuration.json")) {
-                if (in == null)
-                    throw new FileNotFoundException("configuration.json not found on classpath");
-                logInfo(CONFIGURATION_PREFIX, "Copying default configuration file...");
-                Files.copy(in, configurationPath);
-            }
+            logInfo(CONFIGURATION_PREFIX, "Creating default configuration file...");
+            var defaults = readDefaultConfiguration();
+            Files.writeString(configurationPath, renderConfiguration(defaults, configurationHash(defaults)), StandardCharsets.UTF_8);
         }
     }
 
+    public void updateConfigurationIfOutdated() throws Exception {
+        var configurationPath = getConfigurationPath();
+        var raw = loadConfiguration(configurationPath, null).getSecond();
+        if (!raw.isJsonObject())
+            return;
+        var user = raw.getAsJsonObject();
+        var userVersion = 1;
+        String userHash = null;
+        var internal = user.get(CONFIGURATION_INTERNAL_KEY);
+        if (internal != null && internal.isJsonObject()) {
+            var version = internal.getAsJsonObject().get(CONFIGURATION_VERSION_KEY);
+            if (version != null && version.isJsonPrimitive() && version.getAsJsonPrimitive().isNumber())
+                userVersion = version.getAsInt();
+            var hash = internal.getAsJsonObject().get(CONFIGURATION_HASH_KEY);
+            if (hash != null && hash.isJsonPrimitive())
+                userHash = hash.getAsString();
+        }
+
+        if (userVersion > ConfigurationMigrations.CURRENT_VERSION) {
+            logWarning(CONFIGURATION_PREFIX, "Configuration version %s is newer than supported version %s, skipping update.",
+                    null, userVersion, ConfigurationMigrations.CURRENT_VERSION);
+            return;
+        }
+
+        var defaults = readDefaultConfiguration();
+        var hash = configurationHash(defaults);
+        if (userVersion == ConfigurationMigrations.CURRENT_VERSION && hash.equals(userHash))
+            return;
+
+        ConfigurationMigrations.migrate(user, userVersion, this);
+        var merged = new JsoncConfiguration(GSON).merge(defaults, user, Configuration.class, Set.of(CONFIGURATION_INTERNAL_KEY));
+        var backupPath = configurationPath.resolveSibling(
+                CONFIGURATION_FILE + "." + LocalDateTime.now().format(BACKUP_TIME_FORMAT) + ".bak"
+        );
+        Files.copy(configurationPath, backupPath, StandardCopyOption.REPLACE_EXISTING);
+        Files.writeString(configurationPath, renderConfiguration(merged, hash), StandardCharsets.UTF_8);
+        logInfo(CONFIGURATION_PREFIX, "Configuration updated (v%s -> v%s), previous file saved as %s",
+                userVersion, ConfigurationMigrations.CURRENT_VERSION, backupPath.getFileName());
+    }
+
     public static <CC> BiObjectHolder<CC, JsonElement> loadConfiguration(Path configurationPath, Class<CC> configurationClass) throws Exception {
-        try (var reader = new FileReader(configurationPath.toFile())) {
+        try (var reader = Files.newBufferedReader(configurationPath, StandardCharsets.UTF_8)) {
             JsonElement root = JsonParser.parseReader(reader);
             CC configuration = null;
             if (configurationClass != null)
@@ -206,6 +283,7 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
 
         var start = System.nanoTime();
         saveDefaultConfiguration();
+        updateConfigurationIfOutdated();
 
         var configurations = loadConfiguration(getConfigurationPath(), Configuration.class);
         configuration = configurations.getFirst();
