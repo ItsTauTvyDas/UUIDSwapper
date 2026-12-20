@@ -1,5 +1,4 @@
 import org.bxteam.runserver.RunServerTask
-import java.security.MessageDigest
 
 plugins {
     id "java"
@@ -16,7 +15,6 @@ def targetJavaVersion = 17
 def paperTargetJavaVersion = 21
 def props = [
         "version": project.version,
-        "config_version": md5(file("src/main/resources/configuration.json")),
         "name": project.name,
         "lower_cased_name": project.name.toLowerCase(),
         "website": "https://itstautvydas.me",
@@ -97,9 +95,9 @@ dependencies {
     annotationProcessor files(sourceSets.processor.output)
 }
 
-tasks.withType(JavaCompile).configureEach {
+tasks.named('compileJava') {
     options.compilerArgs += [
-            "-Aconfigdoc.rawConfigurationPath=${projectDir}/src/main/resources/configuration.json"
+            "-Aconfigdoc.rawConfigurationPath=${projectDir}/src/main/resources/configuration.jsonc"
     ]
 }
 
@@ -226,19 +224,6 @@ tasks.jar {
     manifest {
         attributes("Multi-Release": "true")
     }
-}
-
-// Functions
-
-static def md5(File file) {
-    MessageDigest md = MessageDigest.getInstance("MD5")
-    file.withInputStream { is ->
-        byte[] buffer = new byte[8192]
-        int read
-        while ((read = is.read(buffer)) > 0)
-            md.update(buffer, 0, read)
-    }
-    return md.digest().encodeHex().toString()
 }
 
 // Testing
