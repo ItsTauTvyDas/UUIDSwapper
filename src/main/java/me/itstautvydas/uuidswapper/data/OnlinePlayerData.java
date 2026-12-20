@@ -17,27 +17,14 @@ public class OnlinePlayerData extends Timeable implements Jsonable, Queueable {
     private List<ProfilePropertyWrapper> properties;
 
     public OnlinePlayerData(UUID originalUniqueId, UUID onlineUniqueId, List<ProfilePropertyWrapper> properties) {
-        super(0, 0);
-        this.originalUniqueId = originalUniqueId;
-        this.uniqueId = onlineUniqueId;
-        this.properties = properties;
+        this(originalUniqueId, onlineUniqueId, properties, null);
     }
 
     public OnlinePlayerData(UUID originalUniqueId, UUID onlineUniqueId, List<ProfilePropertyWrapper> properties, Timeable time) {
-        super(time == null ? 0 : time.getCreatedAt(), time == null ? 0 : time.getUpdatedAt());
+        super(time == null ? System.currentTimeMillis() : time.getCreatedAt(), time == null ? System.currentTimeMillis() : time.getUpdatedAt());
         this.originalUniqueId = originalUniqueId;
         this.uniqueId = onlineUniqueId;
         this.properties = properties;
-    }
-
-    public PlayerData toPlayerData(String username) {
-        return new PlayerData(
-                originalUniqueId,
-                uniqueId,
-                username,
-                properties,
-                this
-        );
     }
 
     public boolean isOnlineUniqueId() {
