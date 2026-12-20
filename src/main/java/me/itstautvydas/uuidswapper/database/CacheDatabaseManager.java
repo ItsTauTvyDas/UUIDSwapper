@@ -20,12 +20,14 @@ public class CacheDatabaseManager {
             } catch (Exception ex) {
                 driver.error("Exception caught while cleaning up", ex);
             }
+            driver = null;
         }
     }
 
     public boolean loadDriverFromConfiguration() {
         var name = getConfiguration().getDriverName();
-        if (setDriverImplementation(name) == null) {
+        var loaded = setDriverImplementation(name);
+        if (loaded == null || !loaded) {
             MultiPlatform.get().logError("DatabaseManager", "Failed to load %s driver!", null, name);
             return false;
         }
@@ -105,7 +107,8 @@ public class CacheDatabaseManager {
         return new DatabaseObject<>(data, exception, driver, null) {
             @Override
             public DatabaseObject<List<OnlinePlayerData>> printErrorIfAny() {
-                driver.error("Failed to get all stored online players", exception);
+                if (exception != null)
+                    driver.error("Failed to get all stored online players", exception);
                 return this;
             }
         };
@@ -122,7 +125,8 @@ public class CacheDatabaseManager {
         return new DatabaseObject<>(data, exception, driver, null) {
             @Override
             public DatabaseObject<List<PlayerData>> printErrorIfAny() {
-                driver.error("Failed to get all stored random players", exception);
+                if (exception != null)
+                    driver.error("Failed to get all stored random players", exception);
                 return this;
             }
         };
@@ -139,7 +143,8 @@ public class CacheDatabaseManager {
         return new DatabaseObject<>(data, exception, driver, uuid) {
             @Override
             public DatabaseObject<OnlinePlayerData> printErrorIfAny() {
-                driver.error("Failed to get online player data (%s) from the database", exception, key);
+                if (exception != null)
+                    driver.error("Failed to get online player data (%s) from the database", exception, key);
                 return this;
             }
         };
@@ -156,7 +161,8 @@ public class CacheDatabaseManager {
         return new DatabaseObject<>(data, exception, driver, uuid) {
             @Override
             public DatabaseObject<PlayerData> printErrorIfAny() {
-                driver.error("Failed to get random player data (%s) from the database", exception, key);
+                if (exception != null)
+                    driver.error("Failed to get random player data (%s) from the database", exception, key);
                 return this;
             }
         };
