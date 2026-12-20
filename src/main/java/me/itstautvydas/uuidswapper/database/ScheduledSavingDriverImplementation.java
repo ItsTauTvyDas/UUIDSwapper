@@ -47,7 +47,7 @@ public abstract class ScheduledSavingDriverImplementation<T> extends DriverImple
                 });
                 resetTicked();
             }
-        }, saveInterval * 60, 0);
+        }, 1L, 0);
     }
 
     public void saveAsync() throws Exception {

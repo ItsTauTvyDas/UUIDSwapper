@@ -119,14 +119,10 @@ public abstract class DriverImplementation implements PostProcessable, Jsonable 
     }
 
     public void info(String message, Object ...args) {
-        if (!getConfiguration().isDebugEnabled())
-            return;
         MultiPlatform.get().logInfo(prefix, message, args);
     }
 
     public void error(String message, Throwable throwable, Object ...args) {
-        if (!getConfiguration().isDebugEnabled())
-            return;
         MultiPlatform.get().logError(prefix, message, throwable, args);
     }
 

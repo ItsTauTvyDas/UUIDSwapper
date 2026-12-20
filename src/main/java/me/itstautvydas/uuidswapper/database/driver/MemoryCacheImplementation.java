@@ -8,13 +8,14 @@ import me.itstautvydas.uuidswapper.processor.ReadMeDescription;
 import me.itstautvydas.uuidswapper.processor.ReadMeTitle;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @ReadMeTitle(value = "(Database Driver) Memory Cache Implementation", order = -996)
 @ReadMeDescription("Memory-based driver to use for caching player data, **be aware that data does not persist between restarts!**")
 @ReadMeCallSuperClass()
 public class MemoryCacheImplementation extends DriverImplementation {
-    private final Set<OnlinePlayerData> onlineOnlinePlayerData = new HashSet<>();
-    private final Set<PlayerData> randomPlayerCache = new HashSet<>();
+    private final Map<UUID, OnlinePlayerData> onlinePlayerCache = new ConcurrentHashMap<>();
+    private final Map<UUID, PlayerData> randomPlayerCache = new ConcurrentHashMap<>();
 
     @Override
     public boolean init() {
@@ -23,7 +24,7 @@ public class MemoryCacheImplementation extends DriverImplementation {
 
     @Override
     public void clean() {
-        onlineOnlinePlayerData.clear();
+        onlinePlayerCache.clear();
         randomPlayerCache.clear();
     }
 
@@ -34,37 +35,31 @@ public class MemoryCacheImplementation extends DriverImplementation {
 
     @Override
     public void storeOnlinePlayerCache(OnlinePlayerData player) {
-        onlineOnlinePlayerData.add(player);
+        onlinePlayerCache.put(player.getOriginalUniqueId(), player);
     }
 
     @Override
     public OnlinePlayerData getOnlinePlayerCache(UUID uuid) {
-        return onlineOnlinePlayerData.stream()
-                .filter(player -> player.getOriginalUniqueId().equals(uuid))
-                .findFirst()
-                .orElse(null);
+        return onlinePlayerCache.get(uuid);
     }
 
     @Override
     public List<OnlinePlayerData> getOnlinePlayersCache() {
-        return List.copyOf(onlineOnlinePlayerData);
+        return List.copyOf(onlinePlayerCache.values());
     }
 
     @Override
     public List<PlayerData> getRandomPlayersCache() {
-        return List.copyOf(randomPlayerCache);
+        return List.copyOf(randomPlayerCache.values());
     }
 
     @Override
     public void storeRandomPlayerCache(PlayerData player) {
-        randomPlayerCache.add(player);
+        randomPlayerCache.put(player.getOriginalUniqueId(), player);
     }
 
     @Override
     public PlayerData getRandomPlayerCache(UUID uuid) {
-        return randomPlayerCache.stream()
-                .filter(player -> player.getOriginalUniqueId().equals(uuid))
-                .findFirst()
-                .orElse(null);
+        return randomPlayerCache.get(uuid);
     }
 }
