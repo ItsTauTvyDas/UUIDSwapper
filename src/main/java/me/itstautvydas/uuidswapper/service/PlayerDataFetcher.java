@@ -31,8 +31,6 @@ public class PlayerDataFetcher {
     @Getter
     private static final Map<UUID, OnlinePlayerData> fetchedPlayerDataMap = new ConcurrentHashMap<>();
     @Getter
-    private static final Map<UUID, OnlinePlayerData> cachedPlayerDataMap = new ConcurrentHashMap<>();
-    @Getter
     private static final Map<UUID, PlayerData> pretendMap = new ConcurrentHashMap<>();
     @Getter
     private static final Map<UUID, Long> throttledConnections = new ConcurrentHashMap<>();
@@ -86,19 +84,9 @@ public class PlayerDataFetcher {
         var fetched = fetchedPlayerDataMap.get(originalUniqueId);
         if (fetched != null) {
             fetched.setProperties(properties);
-            fetched.setUpdatedAt(System.currentTimeMillis());
             return;
         }
         fetchedPlayerDataMap.put(originalUniqueId, new OnlinePlayerData(originalUniqueId, null, properties));
-    }
-
-    public static void clearPlayerDataCache() {
-        if (cachedPlayerDataMap.isEmpty()) return;
-        cachedPlayerDataMap.entrySet().removeIf(e -> e.getValue().isExpired());
-    }
-
-    public static OnlinePlayerData getCachedPlayerData(UUID originalUniqueId) {
-        return cachedPlayerDataMap.get(originalUniqueId);
     }
 
     public static OnlinePlayerData pullPlayerData(UUID originalUniqueId) {
@@ -130,10 +118,10 @@ public class PlayerDataFetcher {
             if (data.containsFirst()) {
                 var playerData = new PlayerData(
                         uniqueId,
+                        rewriteUniqueId == null ? data.getFirst().getUniqueId() : rewriteUniqueId,
                         username,
-                        rewriteUniqueId == null ? data.getFirst().getUniqueId() : rewriteUniqueId
+                        data.getFirst().getProperties()
                 );
-                playerData.setProperties(data.getFirst().getProperties());
                 pretendMap.put(uniqueId, playerData);
                 return playerData;
             }
@@ -141,8 +129,7 @@ public class PlayerDataFetcher {
         } else {
             if (rewriteUniqueId == null)
                 rewriteUniqueId = Utils.generateOfflineUniqueId(username);
-            var data = new PlayerData(uniqueId, username, rewriteUniqueId);
-            data.setProperties(new ArrayList<>());
+            var data = new PlayerData(uniqueId, rewriteUniqueId, username, new ArrayList<>());
             pretendMap.put(uniqueId, data);
             return data;
         }
@@ -181,9 +168,9 @@ public class PlayerDataFetcher {
             var database = MultiPlatform.get().getDatabase();
             if (checkDatabaseCache && database.isDriverRunning()) {
                 var current = System.nanoTime();
-                var databaseObject = database.getOnlinePlayerCache(uniqueId);
+                var databaseObject = database.getOnlinePlayerCache(uniqueId).printErrorIfAny();
                 var took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - current);
-                if (!databaseObject.hasError()) {
+                if (!databaseObject.hasError() && databaseObject.object != null) {
                     var fetched = databaseObject.object;
                     logger.logInfo(
                             servicePrefix,
@@ -391,12 +378,15 @@ public class PlayerDataFetcher {
                         handler.resultToString()
                 );
 
-            if (handler.getMessageToConsole() != null)
+            if (handler.getMessageToConsole() != null) {
+                var message = handler.getMessageToConsole();
+                var prefix = servicePrefix + "#" + event.getName();
                 switch (handler.getConsoleMessageType()) {
-                    case INFO -> logger.logInfo(handler.getMessageToConsole());
-                    case WARNING -> logger.logWarning(handler.getMessageToConsole(), null);
-                    case ERROR -> logger.logError(handler.getMessageToConsole(), null);
+                    case INFO -> logger.logInfo(prefix, message);
+                    case WARNING -> logger.logWarning(prefix, message, null);
+                    case ERROR -> logger.logError(prefix, message, null);
                 }
+            }
 
             applyProperties = handler.isApplyProperties();
             if (handler.getRequireProperties() != null)
@@ -678,16 +668,10 @@ public class PlayerDataFetcher {
                     return disconnectCheckFallback(service.getPropertiesFailedDisconnectMessage(), FallbackUsage.ON_BAD_PROPERTIES);
             }
 
-            fetchedPlayerData = new OnlinePlayerData(uniqueId, rewriteUniqueId, properties)
-                    .updateTime(null, null)
-                    .setTimeKeep(Math.max(-1, TimeUnit.MINUTES.toMillis(service.getCacheKeepTime())));
+            fetchedPlayerData = new OnlinePlayerData(uniqueId, rewriteUniqueId, properties);
 
-            if (cacheDatabase) {
-                if (service.getAllowDatabaseCaching() && database.getConfiguration().isEnabled() && database.isDriverRunning())
-                    database.storeOnlinePlayerCache(fetchedPlayerData);
-                if (service.getCacheInMemory())
-                    cachedPlayerDataMap.put(uniqueId, fetchedPlayerData);
-            }
+            if (cacheDatabase && service.getAllowDatabaseCaching() && database.getConfiguration().isEnabled() && database.isDriverRunning())
+                database.storeOnlinePlayerCache(fetchedPlayerData);
 
             var tookString = ", took %s/%sms".formatted(took, totalExecutionTime);
             var withProperties = properties != null && !properties.isEmpty() ? " (with properties)" : "";
