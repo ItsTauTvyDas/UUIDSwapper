@@ -42,16 +42,16 @@ public class Configuration {
     public static class DatabaseConfiguration {
         @RequiredProperty
         @ReadMeDescription("Should database be enabled")
-        @ReadMeDefault("false")
         protected boolean enabled;
-        @RequiredProperty @SerializedName("driver")
+        @RequiredProperty
+        @SerializedName("driver")
         @ReadMeDescription("Which driver to use from `drivers` array")
-        @ReadMeDefault("SQLite")
         protected String driverName;
         @SerializedName("debug")
         @ReadMeDescription("Should debug message to console be enabled (shows when connection was open/close etc.)")
         @ReadMeDefault("false")
         protected boolean debugEnabled;
+        @RequiredProperty
         @ReadMeDescription("Defined drivers implementations")
         @ReadMeLinkTo({
                 SQLiteImplementation.class,
@@ -109,7 +109,6 @@ public class Configuration {
         protected long serviceConnectionThrottle = 5000;
         @RequiredProperty
         @ReadMeDescription("Connection throttled disconnect message")
-        @ReadMeDefault("null")
         protected String serviceConnectionThrottledMessage;
         @RequiredProperty
         @ReadMeDescription("Everything that is defined here will be copied over all services (unless some service override that value)")
@@ -191,7 +190,8 @@ public class Configuration {
         protected Boolean requireProperties;
         @ReadMeDescription("Custom placeholders `(key -> value)` to use in disconnect messages and response handlers")
         protected Map<String, Object> customPlaceholders;
-        @SerializedName("debug") @Getter(AccessLevel.NONE)
+        @SerializedName("debug")
+        @Getter(AccessLevel.NONE)
         @ReadMeDescription("Should debug messages to console be enabled")
         @ReadMeDefault("false")
         protected Boolean debugEnabled;
@@ -318,7 +318,6 @@ public class Configuration {
     public static class ResponseHandlerConfiguration implements PostProcessable {
         @RequiredProperty
         @ReadMeDescription("In which order should this response handler be executed (ascending)")
-        @ReadMeDefault("9999")
         protected long order = 9999;
         @RequiredProperty
         @ReadMeDescription("""

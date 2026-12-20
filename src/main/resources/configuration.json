@@ -183,7 +183,7 @@
       "&eTest service. UUID is optional, if empty - offline UUID will be made based on the username.&r",
       "  /{command} test <service> <username> [UUID]"
     ],
-    "reload-success": "{prefix}&aPlugin successfully reloaded! (took {took}ms",
+    "reload-success": "{prefix}&aPlugin successfully reloaded! (took {took}ms)",
     "reload-database-driver-failed": "{prefix}&rFailed to load {driver} driver from configuration! Database will be disabled.",
     "reload-failed": [
       "{prefix}&cFailed to reload configuration, check console for full error!",
