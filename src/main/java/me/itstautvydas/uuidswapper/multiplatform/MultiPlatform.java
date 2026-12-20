@@ -7,8 +7,6 @@ import me.itstautvydas.uuidswapper.Utils;
 import me.itstautvydas.uuidswapper.config.Configuration;
 import me.itstautvydas.uuidswapper.config.ConfigurationErrorCollector;
 import me.itstautvydas.uuidswapper.database.DriverImplementation;
-import me.itstautvydas.uuidswapper.multiplatform.wrapper.BungeeCordPluginWrapper;
-import me.itstautvydas.uuidswapper.multiplatform.wrapper.VelocityPluginWrapper;
 import me.itstautvydas.uuidswapper.data.Message;
 import me.itstautvydas.uuidswapper.data.OnlinePlayerData;
 import me.itstautvydas.uuidswapper.data.PlayerData;
@@ -33,6 +31,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -178,6 +177,7 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
         database = new CacheDatabaseManager();
         if (database.getConfiguration().isEnabled())
             database.loadDriverFromConfiguration();
+        loadReservedUsernames();
     }
 
     public void onEnable() {
@@ -245,7 +245,6 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
     public void handlePlayerDisconnect(String username, UUID uniqueId) {
         if (playerRandomizer != null)
             playerRandomizer.removeGeneratedPlayer(username, uniqueId);
-        PlayerDataFetcher.clearPlayerDataCache();
     }
 
     /**
@@ -283,41 +282,63 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
         if (playerRandomizer == null) {
             if (!configuration.getOnlineAuthentication().isEnabled())
                 return dummy;
-        } else {
+        } else if (uniqueId != null) {
             playerRandomizer.removeGeneratedPlayer(uniqueId);
-            if (configuration.getPlayerRandomizer().getUsernameSettings().isRandomize()) {
-                try {
-                    playerRandomizer.nextUsername(uniqueId);
-                } catch (IllegalStateException ex) {
-                    disconnectHandler.accept(new Message(
-                            configuration.getPlayerRandomizer().getUsernameSettings().getOutOfUsernamesDisconnectMessage(),
-                            false
-                    ));
-                    return dummy;
-                } catch (IllegalArgumentException ex) {
-                    disconnectHandler.accept(new Message(Utils.GENERIC_DISCONNECT_MESSAGE_ID, true));
-                    return dummy;
+            var usernameSettings = configuration.getPlayerRandomizer().getUsernameSettings();
+            var uniqueIdSettings = configuration.getPlayerRandomizer().getUniqueIdSettings();
+            var stored = getStoredRandomPlayer(uniqueId);
+            var saved = stored != null && !isRandomPlayerExpired(stored) ? stored : null;
+            var storeRandomPlayer = false;
+            if (usernameSettings.isRandomize()) {
+                var restored = saved != null && usernameSettings.isSave() && playerRandomizer.restoreUsername(uniqueId, saved.getUsername());
+                if (!restored) {
+                    try {
+                        playerRandomizer.nextUsername(uniqueId);
+                    } catch (IllegalStateException ex) {
+                        disconnectHandler.accept(new Message(
+                                usernameSettings.getOutOfUsernamesDisconnectMessage(),
+                                false
+                        ));
+                        return dummy;
+                    } catch (IllegalArgumentException ex) {
+                        disconnectHandler.accept(new Message(Utils.GENERIC_DISCONNECT_MESSAGE_ID, true));
+                        return dummy;
+                    }
+                    storeRandomPlayer = usernameSettings.isSave();
                 }
             }
-            if (configuration.getPlayerRandomizer().getUniqueIdSettings().isRandomize())
-                playerRandomizer.nextUniqueId(uniqueId);
+            if (uniqueIdSettings.isRandomize()) {
+                var restored = saved != null && uniqueIdSettings.isSave()
+                        && playerRandomizer.restoreUniqueId(uniqueId, saved.getUniqueId());
+                if (!restored) {
+                    playerRandomizer.nextUniqueId(uniqueId);
+                    storeRandomPlayer |= uniqueIdSettings.isSave();
+                }
+            }
+            if (storeRandomPlayer && database.isDriverRunning()) {
+                var randomUsername = playerRandomizer.getGeneratedUsername(uniqueId);
+                if (usernameSettings.isSave())
+                    playerRandomizer.reserveUsername(randomUsername, stored == null ? null : stored.getUsername());
+                database.storeRandomPlayerCache(new PlayerData(
+                        uniqueId,
+                        playerRandomizer.getGeneratedUniqueId(uniqueId),
+                        randomUsername,
+                        null
+                ));
+            }
         }
 
         if (configuration.getOnlineAuthentication().isCheckForOnlineUniqueId() && uniqueId != null) {
             var offlineUuid = Utils.generateOfflineUniqueId(username);
             if (!offlineUuid.equals(uniqueId)) {
-                boolean fetchForProperties = false;
-                if (configuration.getOnlineAuthentication().isSendMessagesToConsole()) {
-                    MultiPlatform.get().logInfo("PlayerDataFetcher", "Player %s connected with premium account, skipping fetching.", username, uniqueId);
-                    if (playerRandomizer != null && configuration.getPlayerRandomizer().isUseProperties()) {
-                        if (properties != null)
-                            PlayerDataFetcher.setPlayerProperties(uniqueId, properties);
-                        else
-                            fetchForProperties = true;
-                    }
-                }
-                if (!fetchForProperties)
+                var needsProperties = playerRandomizer != null && configuration.getPlayerRandomizer().isUseProperties();
+                if (!needsProperties || properties != null) {
+                    if (needsProperties)
+                        PlayerDataFetcher.setPlayerProperties(uniqueId, properties);
+                    if (configuration.getOnlineAuthentication().isSendMessagesToConsole())
+                        MultiPlatform.get().logInfo("PlayerDataFetcher", "Player %s connected with premium account, skipping fetching.", username);
                     return dummy;
+                }
             }
         }
 
@@ -360,6 +381,48 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
                         disconnectHandler.accept(fetchedData.getSecond());
                     return fetchedData;
                 });
+    }
+
+    private boolean isUsernameSaved() {
+        var settings = configuration.getPlayerRandomizer().getUsernameSettings();
+        return settings.isRandomize() && settings.isSave();
+    }
+
+    private boolean isUniqueIdSaved() {
+        var settings = configuration.getPlayerRandomizer().getUniqueIdSettings();
+        return settings.isRandomize() && settings.isSave();
+    }
+
+    private PlayerData getStoredRandomPlayer(UUID uniqueId) {
+        if ((!isUsernameSaved() && !isUniqueIdSaved()) || !database.isDriverRunning())
+            return null;
+        return database.getRandomPlayerCache(uniqueId).printErrorIfAny().object;
+    }
+
+    private boolean isRandomPlayerExpired(PlayerData stored) {
+        var now = System.currentTimeMillis();
+        var randomizer = configuration.getPlayerRandomizer();
+        if (isUsernameSaved() && isExpired(stored, randomizer.getUsernameSettings().getExpire(), now))
+            return true;
+        return isUniqueIdSaved() && isExpired(stored, randomizer.getUniqueIdSettings().getExpire(), now);
+    }
+
+    private static boolean isExpired(PlayerData stored, long expireSeconds, long now) {
+        return expireSeconds >= 0 && stored.getUpdatedAt() + TimeUnit.SECONDS.toMillis(expireSeconds) <= now;
+    }
+
+    private void loadReservedUsernames() {
+        if (playerRandomizer == null || !isUsernameSaved() || database == null || !database.isDriverRunning())
+            return;
+        var stored = database.getRandomPlayersCache().printErrorIfAny().object;
+        if (stored == null)
+            return;
+        var usernames = new ArrayList<String>();
+        for (var player : stored)
+            if (player.getUsername() != null && !isRandomPlayerExpired(player))
+                usernames.add(player.getUsername());
+        playerRandomizer.setReservedUsernames(usernames);
+        logInfo("PlayerRandomizer", "Loaded %s saved random usernames.", usernames.size());
     }
 
     public boolean handleGameProfileRequest(
@@ -498,10 +561,11 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
             var took = reloadConfiguration();
             placeholders.put("took", took);
             database.clear();
-            if (!database.loadDriverFromConfiguration()) {
-                placeholders.put("driver", database.getDriver());
+            if (database.getConfiguration().isEnabled() && !database.loadDriverFromConfiguration()) {
+                placeholders.put("driver", database.getConfiguration().getDriverName());
                 sendMessage(messageAcceptor, Configuration.CommandMessagesConfiguration::getReloadDatabaseDriverFailed, placeholders);
             }
+            loadReservedUsernames();
             sendMessage(messageAcceptor, Configuration.CommandMessagesConfiguration::getReloadSuccess, placeholders);
         } catch (Exception ex) {
             configuration = old;
@@ -518,8 +582,7 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
         PLAYER_DATA_FETCHER_THROTTLED,
         PLAYER_DATA_FETCHER_LAST_SERVICE,
         DATABASE_FETCHED_PLAYERS,
-        DATABASE_RANDOM_PLAYERS,
-        PLAYER_DATA_MEMORY_CACHE
+        DATABASE_RANDOM_PLAYERS
     }
 
     private String playerDataJson(Jsonable object, int counter, Object key) {
@@ -528,8 +591,6 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
         String str = "";
         List<ProfilePropertyWrapper> properties;
         if (object instanceof OnlinePlayerData data)
-            properties = data.getProperties();
-        else if (object instanceof PlayerData data)
             properties = data.getProperties();
         else
             return "<unknown player data object>";
@@ -611,17 +672,6 @@ public abstract class MultiPlatform<P, L, S, M> implements SimplifiedLogger {
                 for (int i = 1; it.hasNext(); i++) {
                     var player = it.next();
                     str += playerDataJson(player, i, player.getOriginalUniqueId());
-                }
-                yield str;
-            }
-            case PLAYER_DATA_MEMORY_CACHE -> {
-                var str = "[PlayerDataFetcher.class] UUID -> OnlinePlayerData.class\n";
-                var it = PlayerDataFetcher.getCachedPlayerDataMap().entrySet().iterator();
-                if (!it.hasNext())
-                    yield str + "\n<no cached data>";
-                for (int i = 1; it.hasNext(); i++) {
-                    var entry = it.next();
-                    str += playerDataJson(entry.getValue(), i, entry.getKey());
                 }
                 yield str;
             }
